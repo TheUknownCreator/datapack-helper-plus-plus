@@ -1,23 +1,81 @@
 {
   "name": "datapack-helper-plus-plus",
-  "displayName": "datapack-helper-plus-plus",
+  "displayName": "Datapack Helper Plus Plus",
   "description": "A light-weight extension for Minecraft datapack and resourcepack",
+  "author": {
+    "name": "TheUknownCreator"
+  },
+  "publisher": "TheUknownCreator",
   "version": "0.0.1",
   "engines": {
     "vscode": "^1.146.0"
   },
   "categories": [
-    "Other"
+    "Other",
+    "Visualization"
   ],
   "activationEvents": [],
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
       {
-        "command": "datapack-helper-plus-plus.helloWorld",
-        "title": "Hello World"
+        "command": "datapack-helper-plus-plus.showOverlays",
+        "title": "%command.showOverlays.title%",
+        "category": "Datapack Helper Plus Plus",
+        "icon": {
+          "dark": "res/icon/overlayTimeline-dark.svg",
+          "light": "res/icon/overlayTimeline-light.svg"
+        },
+        "enablement": "workspaceFolderCount != 0"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "panel": [
+        {
+          "id": "overlayTimeline",
+          "title": "%panel.overlayTimeline.title%",
+          "icon": "res/icon/overlayTimeline-light.svg"
+        }
+      ]
+    },
+    "views": {
+      "overlayTimeline": [
+        {
+          "type": "webview",
+          "id": "datapack-helper-plus-plus.overlayTimeline",
+          "name": "%view.overlayTimeline.name%",
+          "icon": "res/icon/overlayTimeline-light.svg",
+          "when": "datapack-helper-plus-plus.timelineVisible"
+        }
+      ]
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "datapack-helper-plus-plus.showOverlays",
+          "when": "!isInDiffEditor && resourceDirname =~ /(\\\\|\\/)(data|assets)(\\\\|\\/)/ && (resourceExtname == .json || resourceExtname == .mcfunction)"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "datapack-helper-plus-plus.showOverlays",
+          "group": "navigation",
+          "when": "!isInDiffEditor && resourceDirname =~ /(\\\\|\\/)(data|assets)(\\\\|\\/)/ && (resourceExtname == .json || resourceExtname == .mcfunction)"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "datapack-helper-plus-plus.showOverlays",
+          "when": "!isInDiffEditor && resourceDirname =~ /(\\\\|\\/)(data|assets)(\\\\|\\/)/ && (resourceExtname == .json || resourceExtname == .mcfunction)"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "datapack-helper-plus-plus.showOverlays",
+          "when": "!isInDiffEditor && resourceDirname =~ /(\\\\|\\/)(data|assets)(\\\\|\\/)/ && (resourceExtname == .json || resourceExtname == .mcfunction)"
+        }
+      ]
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
@@ -37,6 +95,9 @@
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.0.0"
   },
+  "extensionDependencies": [
+    "spgoding.datapack-language-server"
+  ],
   "overrides": {
     "diff": "^8.0.4",
     "serialize-javascript": "^7.0.6"

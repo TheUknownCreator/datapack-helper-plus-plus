@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'nonce-{{nonce}}'; script-src 'nonce-{{nonce}}';">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style nonce="{{nonce}}">
+    html,
+    :root {
+      --header-h: 30px;
+      /* 覆盖层统一基于前景色，随主题变化 */
+      --ov-color: var(--vscode-editor-foreground, var(--vscode-foreground));
+      --border-strong: var(--vscode-contrastBorder,
+          color-mix(in srgb, var(--vscode-foreground) 35%, transparent));
+    }
+
+    body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      user-select: none;
+      background: var(--vscode-panel-background, var(--vscode-editor-background));
+      color: var(--vscode-foreground);
+      font-family: var(--vscode-font-family);
+      font-size: var(--vscode-font-size);
+    }
+
+    /* 顶部固定栏：背景色与窗口背景稍有区分 */
+    #header {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: var(--header-h);
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 12px;
+      z-index: 9;
+      /* 在面板背景上叠加 8% 前景色，浅色/深色模式下都有区分 */
+      background: color-mix(in srgb, var(--vscode-foreground) 8%,
+          var(--vscode-panel-background, var(--vscode-editor-background)));
+      border-bottom: 1px solid var(--border-strong);
+    }
+
+    #title {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    #toolbar {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+
+    #toolbar button {
+      min-width: 24px;
+      height: 22px;
+      padding: 0 6px;
+      cursor: pointer;
+      color: var(--vscode-button-secondaryForeground);
+      background: var(--vscode-button-secondaryBackground);
+      border: none;
+      border-radius: 2px;
+    }
+
+    #toolbar button:hover {
+      background: var(--vscode-button-secondaryHoverBackground);
+    }
+
+    #fileList {
+      max-width: 40vw;
+      height: 22px;
+      color: var(--vscode-dropdown-foreground);
+      background: var(--vscode-dropdown-background);
+      border: 1px solid var(--vscode-dropdown-border, transparent);
+      border-radius: 2px;
+      font-family: inherit;
+      font-size: inherit;
+    }
+
+    /* 横向 + 纵向滚动都由这个容器负责 */
+    #scroller {
+      position: absolute;
+      top: var(--header-h);
+      left: 0;
+      right: 0;
+      bottom: 0;
+      overflow: auto;
+    }
+
+    #content {
+      position: relative;
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #grid {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      pointer-events: none;
+    }
+
+    .gridline {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      /* 比原来的 indentGuide 更明显：前景色 18% */
+      background: color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+    }
+
+    #axis {
+      position: sticky;
+      bottom: 0;
+      flex: none;
+      height: 24px;
+      z-index: 3;
+      border-top: 1px solid var(--border-strong);
+      /* 同样叠加 8% 前景色，与 header 呼应 */
+      background: color-mix(in srgb, var(--vscode-foreground) 8%,
+          var(--vscode-panel-background, var(--vscode-editor-background)));
+    }
+
+    .tick {
+      position: absolute;
+      top: 5px;
+      transform: translateX(-50%);
+      font-size: 11px;
+      white-space: nowrap;
+      color: var(--vscode-descriptionForeground);
+    }
+
+    /* 行容器：index 大的在上，[0] 紧贴坐标轴 */
+    #rows {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding-top: 6px;
+    }
+
+    .row {
+      position: relative;
+      height: 30px;
+      flex: none;
+      cursor: pointer;
+    }
+
+    .row:hover {
+      background: var(--vscode-list-hoverBackground);
+    }
+
+    .row.selected {
+      background: var(--vscode-list-activeSelectionBackground);
+      opacity: 1;
+    }
+
+    .bar {
+      position: absolute;
+      top: 5px;
+      height: 20px;
+      min-width: 3px;
+      border-radius: 2px;
+      background: var(--vscode-charts-blue, #3794ff);
+    }
+
+    .row.selected .bar {
+      background: var(--vscode-charts-orange, #d18616);
+    }
+
+    .label {
+      position: absolute;
+      top: 7px;
+      height: 16px;
+      line-height: 16px;
+      padding: 0 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      white-space: nowrap;
+      pointer-events: none;
+      /* 点击穿透到 row */
+      z-index: 1;
+      /* 盖在 bar 上面 */
+      /* 用 badge 配色，与蓝色（未选中）和橙色（选中）的时间线都有区分 */
+      color: var(--vscode-badge-foreground);
+      background: var(--vscode-badge-background);
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    #overlay>div {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      display: none;
+    }
+
+    /* 对应原来的 0x7F / 0x4F / 0x2F 不透明度（约 50% / 31% / 18%） */
+    #hoverLine {
+      width: 2px;
+      left: 0;
+      will-change: transform;
+      background: color-mix(in srgb, var(--ov-color) 50%, transparent);
+    }
+
+    #selA,
+    #selB {
+      width: 1px;
+      left: 0;
+      will-change: transform;
+      background: color-mix(in srgb, var(--ov-color) 70%, transparent);
+    }
+
+    #selFill {
+      background: color-mix(in srgb, var(--vscode-focusBorder, var(--ov-color)) 25%, transparent);
+    }
+
+    #empty {
+      align-self: flex-start;
+      margin-bottom: auto;
+      padding: 12px;
+      color: var(--vscode-descriptionForeground);
+    }
+  </style>
+</head>
+
+<body>
+  <div id="header">
+    <div id="title"></div>
+    <select id="fileList"></select>
+    <div id="toolbar">
+      <button id="zoomOut" title="Zoom Out (Ctrl+MouseWheelDown)">−</button>
+      <button id="zoomIn" title="Zoom In (Ctrl+MouseWheelUp)">+</button>
+      <button id="zoomReset" title="Reset Zoom">Reset</button>
+    </div>
+  </div>
+  <div id="scroller">
+    <div id="content">
+      <div id="grid"></div>
+      <div id="rows"></div>
+      <div id="axis"></div>
+      <div id="overlay">
+        <div id="selFill"></div>
+        <div id="selA"></div>
+        <div id="selB"></div>
+        <div id="hoverLine"></div>
+      </div>
+    </div>
+  </div>
+  <script nonce="{{nonce}}">
+    const vscode = acquireVsCodeApi();
+
+    const PAD = 24;
+    const LABEL_OFFSET = 5;
+    const FORMAT_STEP = 5;
+    const MIN_TICK_SPACING = 48;
+    const MIN_GRIDLINE_SPACING = 15;
+    const MAX_PPM = 400;
+    let minPpm = 0.1;
+
+    const formatPos = v => v[0] + Math.min(v[1], 9) / 10;
+    const initialPpm = () => 20;
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    const xOf = p => PAD + (p - leftTimelineFormat) * ppm;
+    const valueAt = vx => leftTimelineFormat + (scroller.scrollLeft + vx - PAD) / ppm;
+    const clampVX = clientX =>
+      clamp(clientX - scrollerRect.left, 0, scroller.clientWidth);
+
+    const titleEl = document.getElementById('title');
+    const fileList = document.getElementById('fileList');
+    const scroller = document.getElementById('scroller');
+    const content = document.getElementById('content');
+    const grid = document.getElementById('grid');
+    const rowsEl = document.getElementById('rows');
+    const axis = document.getElementById('axis');
+    const hoverLine = document.getElementById('hoverLine');
+    const selFill = document.getElementById('selFill');
+    const selAEl = document.getElementById('selA');
+    const selBEl = document.getElementById('selB');
+
+    let items = [];
+    let minFormat = 0.0, maxFormat = 0.0;
+    let leftTimelineFormat = 0, rightTimelineFormat = 0;
+    let scrollerRect = scroller.getBoundingClientRect();
+    let ppm = 50; // pixels per major
+    let rows = [];
+    let bars = [];
+    let labels = [];
+    let labelWidth = [];
+    let selected = -1;
+    let mouseVX = null; // CursorX relative to scroller window left edge, null = outside window
+    let selA = null, selB = null;
+    let dragging = false;
+    let suppressClick = false;
+
+    function updateMinPpm() {
+      if (items.length === 0) return;
+      const avail = scroller.clientWidth - 2 * PAD;
+      const span = rightTimelineFormat - leftTimelineFormat;
+      if (!(span > 0)) return;
+      minPpm = Math.max(Math.floor(avail / (span)), 0.1);
+    }
+
+    function updateLabels() {
+      const view = scroller.scrollLeft;
+      items.forEach((it, i) => {
+        const w = labelWidth[i];
+        const barLeft = xOf(formatPos(it.min));
+        let x;
+        if (barLeft - view >= w + 2 * LABEL_OFFSET) { // Label left to bar
+          x = barLeft - LABEL_OFFSET - w;
+        } else if (barLeft >= view) { // Label align with bar
+          x = barLeft + LABEL_OFFSET;
+        } else { // Label align with window
+          x = view + LABEL_OFFSET;
+        }
+        labels[i].style.left = x + 'px';
+      });
+    }
+
+    function updateOverlay() {
+      const show = (el, on) => (el.style.display = on ? 'block' : 'none');
+      const snap = x => Math.round(x * devicePixelRatio) / devicePixelRatio;
+
+      show(hoverLine, items.length > 0 && mouseVX !== null);
+      if (mouseVX !== null) {
+        hoverLine.style.transform = `translateX(${snap(scroller.scrollLeft + mouseVX - 1)}px)`;
+      }
+
+      const selecting = items.length > 0 && selA !== null && selB !== null;
+      show(selFill, selecting); show(selAEl, selecting); show(selBEl, selecting);
+      if (selecting) {
+        const xa = xOf(selA), xb = xOf(selB);
+        selAEl.style.transform = `translateX(${snap(xa - 0.5)}px)`;
+        selBEl.style.transform = `translateX(${snap(xb - 0.5)}px)`;
+        selFill.style.left = Math.min(xa, xb) + 'px';
+        selFill.style.width = Math.abs(xb - xa) + 'px';
+      }
+    }
+
+    function showEmptyItemList() {
+      const e = document.createElement('div');
+      e.id = 'empty';
+      e.textContent = 'Nothing to display here.';
+      rowsEl.appendChild(e);
+      content.style.width = '';
+    }
+
+    function render() {
+      content.style.width = (PAD * 2 + (rightTimelineFormat - leftTimelineFormat) * ppm) + 'px';
+
+      items.forEach((it, i) => {
+        const a = formatPos(it.min), b = formatPos(it.max);
+        bars[i].style.left = xOf(a) + 'px';
+        bars[i].style.width = Math.max(0, (b - a) * ppm) + 'px';
+      });
+
+      let axisTickStep = FORMAT_STEP, gridlineStep = FORMAT_STEP;
+      if (axisTickStep * ppm < MIN_TICK_SPACING) axisTickStep = Math.ceil(MIN_TICK_SPACING / ppm) * FORMAT_STEP;
+      while (gridlineStep * ppm < MIN_GRIDLINE_SPACING || axisTickStep % gridlineStep !== 0) gridlineStep += FORMAT_STEP;
+
+      grid.textContent = '';
+      axis.textContent = '';
+      for (let v = leftTimelineFormat; v <= rightTimelineFormat; v += FORMAT_STEP) {
+        const offsetFormat = v - leftTimelineFormat;
+        if (offsetFormat % gridlineStep === 0) {
+          const g = document.createElement('div');
+          g.className = 'gridline';
+          g.style.left = xOf(v) + 'px';
+          grid.appendChild(g);
+        }
+        if (offsetFormat % axisTickStep === 0) {
+          const t = document.createElement('div');
+          t.className = 'tick';
+          t.style.left = xOf(v) + 'px';
+          t.textContent = String(v);
+          axis.appendChild(t);
+        }
+      }
+      updateLabels();
+      updateOverlay();
+    }
+
+    function setData(msg) {
+      titleEl.textContent = msg.title ?? '';
+      titleEl.title = msg.description ?? '';
+
+      const list = msg.fileList ?? [];
+      fileList.textContent = '';
+      list.forEach((name, i) => {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = name;
+        fileList.appendChild(opt);
+      });
+      fileList.value = list.length > 0 ? '0' : '';
+      fileList.style.display = list.length > 0 ? '' : 'none';
+
+      items = msg.items ?? [];
+      selected = msg.selected ?? -1;
+      selA = selB = null; dragging = false;
+      rowsEl.textContent = '';
+      grid.textContent = '';
+      axis.textContent = '';
+      rows = [];
+      bars = [];
+      labels = [];
+      labelWidth = [];
+
+      if (items.length === 0) {
+        showEmptyItemList();
+        minFormat = maxFormat = leftTimelineFormat = rightTimelineFormat = 0;
+        selA = selB = null;
+        updateOverlay();
+        return;
+      }
+
+      minFormat = Math.min(...items.map(it => formatPos(it.min)));
+      maxFormat = Math.max(...items.map(it => formatPos(it.max)));
+      leftTimelineFormat = Math.floor((minFormat - 10) / FORMAT_STEP) * FORMAT_STEP;
+      rightTimelineFormat = Math.ceil((maxFormat + 10) / FORMAT_STEP) * FORMAT_STEP;
+
+      for (let i = items.length - 1; i >= 0; i--) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.title = items[i].title;
+        const bar = document.createElement('div');
+        bar.className = 'bar';
+        const label = document.createElement('div');
+        label.className = 'label';
+        label.textContent = items[i].label;
+
+        row.appendChild(bar);
+        row.appendChild(label);
+        row.addEventListener('click', () => select(i, true, true));
+        row.addEventListener('dblclick', () => select(i, false, true));
+        rowsEl.appendChild(row);
+        rows[i] = row;
+        bars[i] = bar;
+        labels[i] = label;
+      }
+      labels.forEach((l, i) => (labelWidth[i] = l.offsetWidth));
+
+      updateMinPpm();
+      ppm = clamp(initialPpm(), minPpm, MAX_PPM);
+      select(selected, false);
+      render();
+      scroller.scrollLeft = 0;
+    }
+
+    function zoomTo(newPpm, anchorX) {
+      if (items.length === 0) return;
+      newPpm = clamp(newPpm, minPpm, MAX_PPM);
+      if (newPpm === ppm) return;
+      const valueAtAnchor = leftTimelineFormat + (scroller.scrollLeft + anchorX - PAD) / ppm;
+      ppm = newPpm;
+      render();
+      scroller.scrollLeft = PAD + (valueAtAnchor - leftTimelineFormat) * ppm - anchorX;
+    }
+
+    function barAt(p) {
+      if (p < minFormat || p > maxFormat) return -1;
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (formatPos(items[i].min) <= p && p <= formatPos(items[i].max)) return i;
+      }
+      return -1;
+    }
+
+    function select(i, preview, notify) {
+      selected = i;
+      rows.forEach((r, idx) => r && r.classList.toggle('selected', idx === i));
+      if (notify) vscode.postMessage({ type: 'open', index: i, preview: preview });
+    }
+
+    window.addEventListener('message', e => {
+      if (e.data && e.data.type === 'setData') setData(e.data);
+    });
+
+    const center = () => scroller.clientWidth / 2;
+    document.getElementById('zoomIn').addEventListener('click', () => zoomTo(ppm * 1.25, center()));
+    document.getElementById('zoomOut').addEventListener('click', () => zoomTo(ppm / 1.25, center()));
+    document.getElementById('zoomReset').addEventListener('click', () => {
+      if (items.length === 0) return;
+      ppm = clamp(initialPpm(), minPpm, MAX_PPM);
+      render();
+      scroller.scrollLeft = 0;
+    });
+    scroller.addEventListener('wheel', e => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      zoomTo(ppm * Math.exp(-e.deltaY * 0.0025), e.clientX - scrollerRect.left);
+    }, { passive: false });
+    scroller.addEventListener('scroll', () => {
+      updateLabels();
+      if (dragging && mouseVX !== null) selB = valueAt(mouseVX);
+      updateOverlay();
+    });
+
+    window.addEventListener('mousemove', e => {
+      const inside = e.clientX >= scrollerRect.left && e.clientX <= scrollerRect.left + scroller.clientWidth &&
+        e.clientY >= scrollerRect.top && e.clientY <= scrollerRect.bottom;
+      if (dragging || inside) {
+        mouseVX = clampVX(e.clientX);
+        if (dragging) selB = valueAt(mouseVX);
+      } else {
+        mouseVX = null;
+      }
+      updateOverlay();
+    });
+    document.documentElement.addEventListener('mouseleave', () => {
+      if (!dragging) { mouseVX = null; updateOverlay(); }
+    });
+    scroller.addEventListener('mousedown', e => {
+      if (e.button !== 0 || items.length === 0) return;
+      // If clicked on scrollbar
+      if (e.clientX - scrollerRect.left >= scroller.clientWidth || e.clientY - scrollerRect.top >= scroller.clientHeight) return;
+      suppressClick = false;
+      dragging = true;
+      mouseVX = clampVX(e.clientX);
+      selA = selB = valueAt(mouseVX);
+      updateOverlay();
+    });
+    window.addEventListener('mouseup', e => {
+      if (!dragging || e.button !== 0) return;
+      dragging = false;
+      selB = valueAt(clampVX(e.clientX));
+
+      if (Math.abs(xOf(selA) - xOf(selB)) < 1) {
+        selA = selB = null;
+      } else {
+        select(-1, false);
+        suppressClick = true;
+        const leftVal = Math.min(selA, selB), rightVal = Math.max(selA, selB);
+        vscode.postMessage({
+          type: 'compare',
+          left: barAt(leftVal),
+          right: barAt(rightVal)
+        });
+      }
+      updateOverlay();
+    });
+    // Suppress follwing click after dragging
+    scroller.addEventListener('click', e => {
+      if (suppressClick) { e.stopPropagation(); suppressClick = false; }
+    }, true);
+    window.addEventListener('keyup', e => {
+      if (e.key === 'Escape' && dragging) {
+        dragging = false;
+        selA = selB = null;
+        suppressClick = true;
+        updateOverlay();
+      }
+    });
+
+    fileList.addEventListener('change', () => {
+      const index = Number(fileList.value);
+      vscode.postMessage({
+        type: 'switch',
+        index,
+        value: fileList.options[fileList.selectedIndex].textContent
+      });
+    });
+
+    new ResizeObserver(() => {
+      scrollerRect = scroller.getBoundingClientRect();
+      if (items.length === 0) return;
+      updateMinPpm();
+      if (ppm < minPpm) {
+        ppm = minPpm;
+        render();
+      }
+    }).observe(scroller);
+    showEmptyItemList();
+    vscode.postMessage({ type: 'ready' });
+  </script>
+</body>
+
+</html>
